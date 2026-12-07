@@ -1515,7 +1515,7 @@ export default function App() {
                       required
                       value={teacherTokenInput}
                       onChange={(e) => setTeacherTokenInput(e.target.value)}
-                      placeholder="Masukkan token guru (guru2026)..."
+                      placeholder="Masukkan token guru (*****)..."
                       className="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white text-sm tracking-widest focus:border-emerald-400 focus:outline-none"
                     />
                   </div>
