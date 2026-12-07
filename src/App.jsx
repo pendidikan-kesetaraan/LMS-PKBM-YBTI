@@ -1532,7 +1532,7 @@ export default function App() {
                 <form onSubmit={handleAdminLogin} className="space-y-5">
                   <div className="p-4 rounded-2xl bg-fuchsia-500/10 border border-fuchsia-500/30 text-xs text-fuchsia-200 leading-relaxed">
                     • <strong>Admin Utama:</strong> Akses penuh seluruh manajemen LMS & penjadwalan.<br />
-                    • <strong>Admin 2 (Token: <code className="text-cyan-300">admin2</code>):</strong> Khusus melihat & mengunduh data/berkas siswa untuk administrasi.
+                    • <strong>Admin 2 (Token: <code className="text-cyan-300">*****</code>):</strong> Khusus melihat & mengunduh data/berkas siswa untuk administrasi.
                   </div>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
