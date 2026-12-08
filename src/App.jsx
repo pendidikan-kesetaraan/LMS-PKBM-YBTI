@@ -169,6 +169,76 @@ const parseVideoEmbedUrl = (rawUrl = '') => {
   return { type: 'iframe', src: url };
 };
 
+// Ekstrak URL Thumbnail Gambar Depan & Embed Preview PDF / Google Drive
+const parsePdfPreviewMedia = (rawUrl = '') => {
+  const url = (rawUrl || '').trim();
+  if (!url) return { thumbnailUrl: '', embedUrl: '' };
+
+  const gdriveFileMatch =
+    url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/docs\.google\.com\/(?:document|presentation|spreadsheets)\/d\/([a-zA-Z0-9_-]+)/);
+
+  if (gdriveFileMatch) {
+    const fileId = gdriveFileMatch[1];
+    return {
+      thumbnailUrl: `https://drive.google.com/thumbnail?id=${fileId}&sz=w800`,
+      embedUrl: `https://drive.google.com/file/d/${fileId}/preview`
+    };
+  }
+
+  return {
+    thumbnailUrl: '',
+    embedUrl: url
+  };
+};
+
+// Komponen Kartu Preview Tampilan Depan PDF Langsung (Tanpa Klik/Hover)
+const PdfFrontCoverPreview = ({ pdf }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const { thumbnailUrl, embedUrl } = parsePdfPreviewMedia(pdf?.sourceUrl);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [pdf?.sourceUrl]);
+
+  return (
+    <div className="relative w-full h-48 rounded-xl overflow-hidden bg-slate-950 border border-indigo-500/30 mb-3">
+      {thumbnailUrl && !imgFailed ? (
+        <img
+          src={thumbnailUrl}
+          alt={`Sampul ${pdf?.title || 'e-Modul'}`}
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover object-top"
+        />
+      ) : embedUrl ? (
+        <div className="w-full h-full relative overflow-hidden bg-white">
+          <iframe
+            src={embedUrl}
+            title={`Preview ${pdf?.title || 'e-Modul'}`}
+            loading="lazy"
+            tabIndex={-1}
+            className="w-[200%] h-[200%] origin-top-left scale-50 border-0 pointer-events-none"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent pointer-events-none" />
+        </div>
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 gap-1.5">
+          <FileText className="w-8 h-8 text-indigo-400" />
+          <span className="text-[11px]">Preview Sampul Modul</span>
+        </div>
+      )}
+
+      <div className="absolute top-2 left-2 px-2.5 py-0.5 rounded-md bg-slate-950/85 backdrop-blur-md border border-white/10 text-[10px] font-bold text-cyan-300">
+        {pdf?.level} • {pdf?.subject}
+      </div>
+      <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-indigo-600/90 text-[10px] font-bold text-white shadow">
+        📄 Preview Halaman Depan
+      </div>
+    </div>
+  );
+};
+
 // ============================================================================
 // DATA AWAL (INITIAL SEED DATA)
 // ============================================================================
@@ -282,6 +352,7 @@ const INITIAL_VIDEOS = [
     id: 'vid-1',
     level: 'Paket C',
     subject: 'Bahasa Indonesia',
+    subTitle: 'Teks Laporan Hasil Observasi & Struktur',
     title: 'Bahasa Indonesia — Teks Laporan Hasil Observasi & Struktur',
     url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
     durationEstimate: '18 Menit'
@@ -290,6 +361,7 @@ const INITIAL_VIDEOS = [
     id: 'vid-2',
     level: 'Paket C',
     subject: 'Ekonomi (IPS)',
+    subTitle: 'Konsep Dasar Ilmu Ekonomi & Kelangkaan',
     title: 'Ekonomi (IPS) — Konsep Dasar Ilmu Ekonomi & Kelangkaan',
     url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
     durationEstimate: '22 Menit'
@@ -298,6 +370,7 @@ const INITIAL_VIDEOS = [
     id: 'vid-3',
     level: 'Paket B',
     subject: 'Matematika',
+    subTitle: 'Bilangan Bulat & Operasi Aljabar Dasar',
     title: 'Matematika — Bilangan Bulat & Operasi Aljabar Dasar',
     url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
     durationEstimate: '15 Menit'
@@ -306,6 +379,7 @@ const INITIAL_VIDEOS = [
     id: 'vid-4',
     level: 'Paket A',
     subject: 'IPAS (Ilmu Pengetahuan Alam & Sosial)',
+    subTitle: 'Mengenal Ekosistem & Rantai Makanan di Sekitar Kita',
     title: 'IPAS — Mengenal Ekosistem & Rantai Makanan di Sekitar Kita',
     url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
     durationEstimate: '12 Menit'
@@ -317,6 +391,7 @@ const INITIAL_PDFS = [
     id: 'pdf-1',
     level: 'Paket C',
     subject: 'Bahasa Indonesia',
+    subTitle: 'Modul 1: Menyusun Laporan Hasil Observasi',
     title: 'e-Modul Paket C — Bahasa Indonesia (Kemendikdasmen)',
     sourceUrl: 'https://emodul.kemendikdasmen.go.id/?filter=Paket-C',
     isExternalPortal: true,
@@ -329,6 +404,7 @@ const INITIAL_PDFS = [
     id: 'pdf-2',
     level: 'Paket B',
     subject: 'IPA (Ilmu Pengetahuan Alam)',
+    subTitle: 'Modul 1: Objek IPA dan Pengamatannya',
     title: 'e-Modul Paket B — Ilmu Pengetahuan Alam (Kemendikdasmen)',
     sourceUrl: 'https://emodul.kemendikdasmen.go.id/?filter=Paket-B',
     isExternalPortal: true,
@@ -341,6 +417,7 @@ const INITIAL_PDFS = [
     id: 'pdf-3',
     level: 'Paket A',
     subject: 'Matematika',
+    subTitle: 'Modul 1: Operasi Hitung Bilangan Cacah',
     title: 'e-Modul Paket A — Matematika Dasar (Kemendikdasmen)',
     sourceUrl: 'https://emodul.kemendikdasmen.go.id/?filter=Paket-A',
     isExternalPortal: true,
@@ -550,6 +627,9 @@ const EmbeddedEmodulViewer = ({ pdf, onTickSecond }) => {
       <div className="p-3.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="font-bold text-sm text-white">{pdf?.title}</h4>
+          {pdf?.subTitle && (
+            <p className="text-xs font-semibold text-cyan-300 mt-0.5">{pdf.subTitle}</p>
+          )}
           <p className="text-[11px] text-slate-400">
             {pdf?.teacherName ? `Pengajar: ${pdf.teacherName} • ` : ''}Sumber: {rawUrl}
           </p>
@@ -1515,7 +1595,7 @@ export default function App() {
                       required
                       value={teacherTokenInput}
                       onChange={(e) => setTeacherTokenInput(e.target.value)}
-                      placeholder="Masukkan token guru (*****)..."
+                      placeholder="Masukkan token guru (guru2026)..."
                       className="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white text-sm tracking-widest focus:border-emerald-400 focus:outline-none"
                     />
                   </div>
@@ -1532,7 +1612,7 @@ export default function App() {
                 <form onSubmit={handleAdminLogin} className="space-y-5">
                   <div className="p-4 rounded-2xl bg-fuchsia-500/10 border border-fuchsia-500/30 text-xs text-fuchsia-200 leading-relaxed">
                     • <strong>Admin Utama:</strong> Akses penuh seluruh manajemen LMS & penjadwalan.<br />
-                    • <strong>Admin 2 (Token: <code className="text-cyan-300">*****</code>):</strong> Khusus melihat & mengunduh data/berkas siswa untuk administrasi.
+                    • <strong>Admin 2 (Token: <code className="text-cyan-300">admin2</code>):</strong> Khusus melihat & mengunduh data/berkas siswa untuk administrasi.
                   </div>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -1633,6 +1713,7 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
   const [activeTab, setActiveTab] = useState('materials');
   const [level, setLevel] = useState('Paket C');
   const [subject, setSubject] = useState(SUBJECTS_BY_LEVEL['Paket C'][0]);
+  const [subTitle, setSubTitle] = useState('');
   const [customTeacher, setCustomTeacher] = useState(teacherName);
   const [teachDate, setTeachDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [teachTime, setTeachTime] = useState('08:00 - 09:30 WIB');
@@ -1650,11 +1731,16 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
   const handleAddTeacherMaterial = (e) => {
     e.preventDefault();
     if (!gdrivePdfUrl.trim()) return;
+    const cleanSub = subTitle.trim();
+    const defaultTitle = cleanSub
+      ? `${subject} — ${cleanSub}`
+      : `${autoFileNamePreview} (Modul PDF)`;
     const newPdf = {
       id: `pdf-guru-${Date.now()}`,
       level,
       subject,
-      title: materialTitle.trim() || `${autoFileNamePreview} (Modul PDF)`,
+      subTitle: cleanSub,
+      title: materialTitle.trim() || defaultTitle,
       sourceUrl: gdrivePdfUrl.trim(),
       isExternalPortal: true,
       teacherName: customTeacher.trim(),
@@ -1663,6 +1749,7 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
       pages: []
     };
     setPdfs((prev) => [newPdf, ...prev]);
+    setSubTitle('');
     setMaterialTitle('');
     setGdrivePdfUrl('');
     showToast(`Materi ${level} (${subject}) berhasil ditambahkan dengan nama pengajar ${customTeacher}!`);
@@ -1767,7 +1854,19 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Nama Pengajar *</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Sub Judul Mapel / Bab Materi (Isi Manual) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={subTitle}
+                    onChange={(e) => setSubTitle(e.target.value)}
+                    placeholder="Contoh: Bab 1 - Teks Laporan Hasil Observasi"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">4. Nama Pengajar *</label>
                   <input
                     type="text"
                     required
@@ -1779,7 +1878,7 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">4. Tanggal Mengajar *</label>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">5. Tanggal Mengajar *</label>
                     <input
                       type="date"
                       required
@@ -1789,7 +1888,7 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">5. Jam Mengajar *</label>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">6. Jam Mengajar *</label>
                     <input
                       type="text"
                       required
@@ -1802,18 +1901,18 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">6. Judul Materi Modul (Opsional - Otomatis jika kosong)</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">7. Judul Modul (Opsional - Otomatis jika kosong)</label>
                   <input
                     type="text"
                     value={materialTitle}
                     onChange={(e) => setMaterialTitle(e.target.value)}
-                    placeholder={autoFileNamePreview}
+                    placeholder={subTitle.trim() ? `${subject} — ${subTitle.trim()}` : autoFileNamePreview}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">7. Paste Link PDF / Google Drive ({level}) *</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">8. Paste Link PDF / Google Drive ({level}) *</label>
                   <input
                     type="url"
                     required
@@ -1835,18 +1934,24 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
 
             <div className="lg:col-span-6 space-y-3">
               <h3 className="font-bold text-base text-white">Riwayat Materi PDF & GDrive yang Dipublikasikan ({pdfs.length})</h3>
-              {pdfs.map((p) => (
-                <div key={p.id} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
-                      {p.level} • {p.subject}
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-mono">{p.teachDate} • {p.teachTime}</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pdfs.map((p) => (
+                  <div key={p.id} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 space-y-1.5">
+                    <PdfFrontCoverPreview pdf={p} />
+                    <div className="flex items-center justify-between">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
+                        {p.level} • {p.subject}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-mono">{p.teachDate}</span>
+                    </div>
+                    <h4 className="font-bold text-sm text-white">{p.title}</h4>
+                    {p.subTitle && (
+                      <p className="text-xs font-semibold text-cyan-300">Sub Judul: {p.subTitle}</p>
+                    )}
+                    <p className="text-xs text-slate-400">Pengajar: {p.teacherName || 'Tutor PKBM YBTI'} • {p.teachTime}</p>
                   </div>
-                  <h4 className="font-bold text-sm text-white">{p.title}</h4>
-                  <p className="text-xs text-cyan-300">Pengajar: {p.teacherName || 'Tutor PKBM YBTI'}</p>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -2074,7 +2179,7 @@ function AdminDashboard({
 
   const [vidLevel, setVidLevel] = useState('Paket C');
   const [vidSubject, setVidSubject] = useState(SUBJECTS_BY_LEVEL['Paket C'][0]);
-  const [vidTitleChoice, setVidTitleChoice] = useState('Modul Pertemuan 1 - Pengantar Materi');
+  const [vidSubTitle, setVidSubTitle] = useState('');
   const [vidUrl, setVidUrl] = useState('');
   const [vidFilterList, setVidFilterList] = useState('ALL');
 
@@ -2083,17 +2188,20 @@ function AdminDashboard({
   const handleAddVideo = (e) => {
     e.preventDefault();
     if (!vidUrl.trim()) return;
+    const cleanSub = vidSubTitle.trim() || 'Pertemuan 1 - Materi Pembelajaran';
     setVideos((prev) => [
       {
         id: `vid-${Date.now()}`,
         level: vidLevel,
         subject: vidSubject,
-        title: `${vidSubject} — ${vidTitleChoice}`,
+        subTitle: cleanSub,
+        title: `${vidSubject} — ${cleanSub}`,
         url: vidUrl.trim(),
         durationEstimate: '15 Menit'
       },
       ...prev
     ]);
+    setVidSubTitle('');
     setVidUrl('');
     showToast('Video pembelajaran (YouTube / Google Drive) berhasil ditambahkan!');
   };
@@ -2131,6 +2239,7 @@ function AdminDashboard({
 
   const [pdfLevel, setPdfLevel] = useState('Paket C');
   const [pdfSubject, setPdfSubject] = useState(SUBJECTS_BY_LEVEL['Paket C'][0]);
+  const [pdfSubTitle, setPdfSubTitle] = useState('');
   const [pdfUrlInput, setPdfUrlInput] = useState('https://emodul.kemendikdasmen.go.id/?filter=Paket-C');
   const [pdfFilterList, setPdfFilterList] = useState('ALL');
 
@@ -2142,12 +2251,17 @@ function AdminDashboard({
 
   const handleAddPdf = (e) => {
     e.preventDefault();
+    const cleanSub = pdfSubTitle.trim();
+    const formattedTitle = cleanSub
+      ? `e-Modul ${pdfLevel} — ${pdfSubject}: ${cleanSub}`
+      : `e-Modul ${pdfLevel} — ${pdfSubject}`;
     setPdfs((prev) => [
       {
         id: `pdf-${Date.now()}`,
         level: pdfLevel,
         subject: pdfSubject,
-        title: `e-Modul ${pdfLevel} — ${pdfSubject}`,
+        subTitle: cleanSub,
+        title: formattedTitle,
         sourceUrl: pdfUrlInput.trim(),
         isExternalPortal: true,
         teacherName: 'Admin PKBM YBTI',
@@ -2157,6 +2271,7 @@ function AdminDashboard({
       },
       ...prev
     ]);
+    setPdfSubTitle('');
     showToast(`Tautan e-Modul ${pdfLevel} (${pdfSubject}) berhasil ditambahkan!`);
   };
 
@@ -2767,12 +2882,15 @@ function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Topik Pertemuan</label>
-                  <select value={vidTitleChoice} onChange={(e) => setVidTitleChoice(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white">
-                    <option value="Modul Pertemuan 1 - Pengantar Materi">Modul Pertemuan 1 - Pengantar Materi</option>
-                    <option value="Modul Pertemuan 2 - Pendalaman Konsep">Modul Pertemuan 2 - Pendalaman Konsep</option>
-                    <option value="Rekaman Kelas Live & Pembahasan">Rekaman Kelas Live & Pembahasan</option>
-                  </select>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Sub Judul Mapel / Topik Pertemuan (Isi Manual) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={vidSubTitle}
+                    onChange={(e) => setVidSubTitle(e.target.value)}
+                    placeholder="Contoh: Pertemuan 1 - Teks Laporan Hasil Observasi"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">4. Paste Link Video (Google Drive / YouTube / MP4)</label>
@@ -2825,6 +2943,9 @@ function AdminDashboard({
                         </button>
                       </div>
                       <h4 className="font-bold text-sm text-white">{v.title}</h4>
+                      {v.subTitle && (
+                        <p className="text-xs text-cyan-300">Sub Judul: {v.subTitle}</p>
+                      )}
                     </div>
                   ))}
               </div>
@@ -2854,9 +2975,33 @@ function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Link e-Modul / Google Drive PDF</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">3. Sub Judul Mapel / Bab Modul (Isi Manual) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={pdfSubTitle}
+                    onChange={(e) => setPdfSubTitle(e.target.value)}
+                    placeholder="Contoh: Modul 1 - Pengantar & Konsep Dasar"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">4. Link e-Modul / Google Drive PDF</label>
                   <input type="url" required value={pdfUrlInput} onChange={(e) => setPdfUrlInput(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-cyan-300" />
                 </div>
+                {pdfUrlInput && (
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-400 mb-1.5">Preview Langsung Halaman Depan PDF:</p>
+                    <PdfFrontCoverPreview
+                      pdf={{
+                        level: pdfLevel,
+                        subject: pdfSubject,
+                        title: pdfSubTitle ? `${pdfSubject}: ${pdfSubTitle}` : pdfSubject,
+                        sourceUrl: pdfUrlInput
+                      }}
+                    />
+                  </div>
+                )}
                 <button type="submit" className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white font-bold text-sm">
                   Tampilkan ke Siswa {pdfLevel}
                 </button>
@@ -2880,21 +3025,31 @@ function AdminDashboard({
                   ))}
                 </div>
               </div>
-              {pdfs
-                .filter((p) => pdfFilterList === 'ALL' || p.level === pdfFilterList)
-                .map((p) => (
-                  <div key={p.id} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 flex items-center justify-between gap-4">
-                    <div>
-                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[11px] font-bold">
-                        {p.level} • {p.subject}
-                      </span>
-                      <h4 className="font-bold text-sm text-white mt-1">{p.title}</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pdfs
+                  .filter((p) => pdfFilterList === 'ALL' || p.level === pdfFilterList)
+                  .map((p) => (
+                    <div key={p.id} className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 flex flex-col justify-between gap-3">
+                      <div>
+                        <PdfFrontCoverPreview pdf={p} />
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[11px] font-bold">
+                              {p.level} • {p.subject}
+                            </span>
+                            <h4 className="font-bold text-sm text-white mt-1.5">{p.title}</h4>
+                            {p.subTitle && (
+                              <p className="text-xs font-semibold text-cyan-300 mt-0.5">Sub Judul: {p.subTitle}</p>
+                            )}
+                          </div>
+                          <button onClick={() => setPdfs((prev) => prev.filter((item) => item.id !== p.id))} className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 shrink-0">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <button onClick={() => setPdfs((prev) => prev.filter((item) => item.id !== p.id))} className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
+                  ))}
+              </div>
             </div>
           </div>
         )}
@@ -3273,13 +3428,19 @@ function StudentDashboard({
                       <div
                         key={p.id}
                         onClick={() => { setActivePdf(p); setActiveVideo(null); setActiveQuiz(null); setActiveMeeting(null); }}
-                        className="group cursor-pointer rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950/50 border border-indigo-500/30 hover:border-cyan-400 p-5 transition-all hover:-translate-y-1 flex flex-col justify-between"
+                        className="group cursor-pointer rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950/50 border border-indigo-500/30 hover:border-cyan-400 p-4 transition-all hover:-translate-y-1 flex flex-col justify-between"
                       >
                         <div>
+                          <PdfFrontCoverPreview pdf={p} />
                           <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[11px] font-bold">
                             {p.subject}
                           </span>
                           <h4 className="font-bold text-sm text-white mt-2">{p.title}</h4>
+                          {p.subTitle && (
+                            <p className="text-xs font-semibold text-indigo-300 mt-1">
+                              Sub Judul: {p.subTitle}
+                            </p>
+                          )}
                           {p.teacherName && (
                             <p className="text-[11px] text-emerald-300 mt-1.5">
                               Pengajar: {p.teacherName} {p.teachDate ? `(${p.teachDate})` : ''}
@@ -3329,6 +3490,9 @@ function StudentDashboard({
                         </div>
                         <span className="text-[11px] font-bold text-cyan-400">{v.subject}</span>
                         <h4 className="font-bold text-sm text-white mt-0.5 line-clamp-2">{v.title}</h4>
+                        {v.subTitle && (
+                          <p className="text-xs text-indigo-300 mt-0.5">Sub Judul: {v.subTitle}</p>
+                        )}
                         <div className="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
                           <span>{stat ? `Ditonton ${stat.playCount}x (${formatDuration(stat.durationSeconds)})` : 'Belum ditonton'}</span>
                           <span className="text-cyan-300 font-semibold">Tonton →</span>
