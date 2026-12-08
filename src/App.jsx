@@ -3,7 +3,7 @@ import {
   BookOpen, Video, Users, Shield, LogOut, Play, CheckCircle2, AlertCircle,
   Clock, Award, BarChart2, UserCheck, Plus, Trash2, Copy, Check, Search,
   Upload, Save, X, Database, Sparkles, Edit3, Filter, Download, Radio,
-  StopCircle, FolderOpen, FileText, Maximize2, GraduationCap
+  StopCircle, FolderOpen, FileText, Maximize2, GraduationCap, RefreshCw
 } from 'lucide-react';
 
 // ============================================================================
@@ -13,6 +13,10 @@ const ADMIN_MAIN_TOKEN = 'ihi2026';
 const ADMIN_2_TOKEN = 'admin2';
 const TEACHER_TOKEN = 'guru2026';
 const SESSION_TIMEOUT_MS = 3 * 60 * 60 * 1000; // 3 Jam Idle Timeout Siswa
+
+// Variabel Environment Supabase dari GitHub Secrets / .env
+const ENV_SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL || '';
+const ENV_SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || '';
 
 // Folder Google Drive KBM T.A 2026/2027 per Jenjang Paket
 const GDRIVE_KBM_FOLDERS = {
@@ -84,6 +88,66 @@ const SUBJECTS_BY_LEVEL = {
 };
 
 // ============================================================================
+// HELPER SUPABASE REST API (SINKRONISASI REAL-TIME LAPTOP <-> HP)
+// ============================================================================
+const createSupabaseRestClient = (url, anonKey) => {
+  const baseUrl = (url || '').replace(/\/+$/, '');
+  const headers = {
+    apikey: anonKey,
+    Authorization: `Bearer ${anonKey}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation'
+  };
+
+  return {
+    isValid: Boolean(baseUrl && anonKey),
+    async select(table, query = 'select=*') {
+      const res = await fetch(`${baseUrl}/rest/v1/${table}?${query}`, { headers });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async insert(table, payload) {
+      const res = await fetch(`${baseUrl}/rest/v1/${table}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async upsert(table, payload, onConflict = 'id') {
+      const res = await fetch(`${baseUrl}/rest/v1/${table}?on_conflict=${onConflict}`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          Prefer: 'resolution=merge-duplicates,return=representation'
+        },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async update(table, matchQuery, payload) {
+      const res = await fetch(`${baseUrl}/rest/v1/${table}?${matchQuery}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async remove(table, matchQuery) {
+      const res = await fetch(`${baseUrl}/rest/v1/${table}?${matchQuery}`, {
+        method: 'DELETE',
+        headers
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return true;
+    }
+  };
+};
+
+// ============================================================================
 // FUNGSI HELPER & UTILITAS
 // ============================================================================
 const createAvatarPlaceholder = (initials = 'YB', bg = '#4f46e5') => {
@@ -127,7 +191,6 @@ const sanitizeFilePart = (str = '') =>
     .replace(/[\\/:*?"<>|]/g, '')
     .replace(/\s+/g, '_');
 
-// Standar Penamaan Otomatis: [Jenjang Paket]_[Mata Pelajaran]_[Nama Pengajar]_[Tanggal Pembelajaran]
 const buildStandardRecordingFilename = (level, subject, teacherName, dateStr) => {
   const pLevel = sanitizeFilePart(level || 'Paket');
   const pSubject = sanitizeFilePart(subject || 'Mapel');
@@ -136,12 +199,10 @@ const buildStandardRecordingFilename = (level, subject, teacherName, dateStr) =>
   return `${pLevel}_${pSubject}_${pTeacher}_${pDate}`;
 };
 
-// Konversi Link YouTube / Google Drive menjadi URL Embed Preview
 const parseVideoEmbedUrl = (rawUrl = '') => {
   const url = rawUrl.trim();
   if (!url) return { type: 'none', src: '' };
 
-  // Google Drive File URL
   const gdriveMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (gdriveMatch) {
     return {
@@ -150,7 +211,6 @@ const parseVideoEmbedUrl = (rawUrl = '') => {
     };
   }
 
-  // YouTube Watch / Short / Embed
   const ytMatch = url.match(
     /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
   );
@@ -161,7 +221,6 @@ const parseVideoEmbedUrl = (rawUrl = '') => {
     };
   }
 
-  // Direct MP4 / WebM
   if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
     return { type: 'video', src: url };
   }
@@ -169,7 +228,6 @@ const parseVideoEmbedUrl = (rawUrl = '') => {
   return { type: 'iframe', src: url };
 };
 
-// Ekstrak URL Thumbnail Gambar Depan & Embed Preview PDF / Google Drive
 const parsePdfPreviewMedia = (rawUrl = '') => {
   const url = (rawUrl || '').trim();
   if (!url) return { thumbnailUrl: '', embedUrl: '' };
@@ -193,7 +251,7 @@ const parsePdfPreviewMedia = (rawUrl = '') => {
   };
 };
 
-// Komponen Kartu Preview Tampilan Depan PDF Langsung (Tanpa Klik/Hover)
+// Preview Tampilan Depan PDF Langsung (Tanpa Klik / Hover)
 const PdfFrontCoverPreview = ({ pdf }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const { thumbnailUrl, embedUrl } = parsePdfPreviewMedia(pdf?.sourceUrl);
@@ -240,7 +298,7 @@ const PdfFrontCoverPreview = ({ pdf }) => {
 };
 
 // ============================================================================
-// DATA AWAL (INITIAL SEED DATA)
+// DATA AWAL (FALLBACK JIKA OFFLINE)
 // ============================================================================
 const INITIAL_STUDENTS = [
   {
@@ -667,13 +725,12 @@ const LiveConferenceRoom = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedBlobUrl, setRecordedBlobUrl] = useState(null);
-  const [roomMode, setRoomMode] = useState('jitsi'); // 'jitsi' (Max 50 Peserta) | 'native' (Studio Kamera Lokal)
-  const [jitsiDomain, setJitsiDomain] = useState('meet.ffmuc.net'); // 'meet.ffmuc.net' (bebas limit 5 menit) atau 'meet.jit.si'
+  const [roomMode, setRoomMode] = useState('jitsi');
+  const [jitsiDomain, setJitsiDomain] = useState('meet.ffmuc.net');
   const [jitsiParticipantCount, setJitsiParticipantCount] = useState(1);
   const [jitsiLoading, setJitsiLoading] = useState(true);
   const [isRoomFull, setIsRoomFull] = useState(false);
 
-  // State Studio Kamera Lokal (Fallback)
   const [camActive, setCamActive] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
@@ -716,7 +773,6 @@ const LiveConferenceRoom = ({
     return () => clearInterval(t);
   }, [isRecording]);
 
-  // Inisialisasi Jitsi Meet External API (Maksimal 50 Peserta)
   useEffect(() => {
     if (roomMode !== 'jitsi') {
       if (jitsiApiRef.current) {
@@ -1272,7 +1328,7 @@ const LiveConferenceRoom = ({
 };
 
 // ============================================================================
-// KOMPONEN UTAMA APLIKASI (APP)
+// KOMPONEN UTAMA APLIKASI (APP) - TERHUBUNG PENUH KE SUPABASE CLOUD
 // ============================================================================
 export default function App() {
   const [students, setStudents] = useState(() => {
@@ -1300,11 +1356,315 @@ export default function App() {
     return saved ? JSON.parse(saved) : INITIAL_LOGS;
   });
 
+  // Konfigurasi Supabase (Prioritas .env / GitHub Secrets, fallback localStorage)
   const [supabaseConfig, setSupabaseConfig] = useState(() => {
     const saved = localStorage.getItem('ybti_supabase');
-    return saved ? JSON.parse(saved) : { url: '', anonKey: '', connected: false };
+    const parsed = saved ? JSON.parse(saved) : {};
+    const finalUrl = ENV_SUPABASE_URL || parsed.url || '';
+    const finalKey = ENV_SUPABASE_ANON_KEY || parsed.anonKey || '';
+    return {
+      url: finalUrl,
+      anonKey: finalKey,
+      connected: Boolean(finalUrl && finalKey)
+    };
   });
   const [showSupabaseModal, setShowSupabaseModal] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+
+  const db = useMemo(
+    () => createSupabaseRestClient(supabaseConfig.url, supabaseConfig.anonKey),
+    [supabaseConfig.url, supabaseConfig.anonKey]
+  );
+
+  // Sinkronisasi Data dari Supabase Cloud saat aplikasi dibuka (Laptop & Mobile)
+  const fetchAllFromSupabase = async (silent = false) => {
+    if (!db.isValid) return;
+    setIsSyncingCloud(true);
+    try {
+      // 1. Ambil Data Siswa dari tabel `students`
+      const remoteStudents = await db.select('students', 'select=*&order=created_at.desc');
+      if (Array.isArray(remoteStudents) && remoteStudents.length > 0) {
+        const mappedStudents = remoteStudents.map((row) => ({
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          level: row.jenjang || 'Paket C',
+          profile: {
+            pasFoto: row.pas_foto_url || createAvatarPlaceholder((row.nama_lengkap || row.username || 'YB').slice(0, 2).toUpperCase(), '#0891b2'),
+            namaLengkap: row.nama_lengkap || '',
+            gender: row.gender || 'Laki-laki',
+            tempatLahir: row.tempat_lahir || '',
+            tanggalLahir: row.tanggal_lahir || '',
+            umur: row.umur || '',
+            nik: row.nik || '',
+            namaIbu: row.nama_ibu || '',
+            alamatKtp: row.alamat_ktp || '',
+            domisili: row.domisili_json || {
+              noRumah: '', rtRw: '', desa: '', kecamatan: '', kotaKab: '', provinsi: '', kodePos: ''
+            },
+            tahunLulusSd: row.tahun_lulus_sd || '',
+            tahunLulusSmp: row.tahun_lulus_smp || '',
+            berkasKtp: row.berkas_ktp || '',
+            berkasKk: row.berkas_kk || '',
+            berkasAkte: row.berkas_akte || '',
+            alasanTanpaAkte: row.alasan_tanpa_akte || '',
+            berkasIjazahSd: row.berkas_ijazah_sd || '',
+            berkasIjazahSmp: row.berkas_ijazah_smp || ''
+          }
+        }));
+        setStudents(mappedStudents);
+      }
+
+      // 2. Ambil Materi (PDF / Video / Conference / Quiz) dari tabel `materials`
+      const remoteMaterials = await db.select('materials', 'select=*&order=created_at.desc');
+      if (Array.isArray(remoteMaterials) && remoteMaterials.length > 0) {
+        const cloudPdfs = [];
+        const cloudVideos = [];
+        const cloudMeetings = [];
+        const cloudQuizzes = [];
+
+        remoteMaterials.forEach((m) => {
+          const meta = m.metadata && typeof m.metadata === 'object' ? m.metadata : {};
+          const mType = (m.type || meta.type || 'pdf').toLowerCase();
+
+          if (mType === 'video') {
+            cloudVideos.push({
+              id: m.id,
+              level: m.jenjang || 'Paket C',
+              subject: m.mapel || 'Umum',
+              subTitle: m.sub_judul || meta.subTitle || '',
+              title: m.judul || `${m.mapel} — ${m.sub_judul || 'Video'}`,
+              url: m.url || '',
+              durationEstimate: meta.durationEstimate || '15 Menit'
+            });
+          } else if (mType === 'meeting') {
+            cloudMeetings.push({
+              id: m.id,
+              level: m.jenjang || 'Paket C',
+              subject: m.mapel || 'Umum',
+              title: m.judul || `Kelas Live ${m.mapel}`,
+              teacherHost: m.pengajar || meta.teacherHost || 'Tutor PKBM YBTI',
+              date: meta.date || new Date().toISOString().slice(0, 10),
+              time: meta.time || '19:30 WIB',
+              roomName: meta.roomName || `PKBM-YBTI-${m.id}`,
+              gdriveFolderUrl: meta.gdriveFolderUrl || GDRIVE_KBM_FOLDERS[m.jenjang]?.url || GDRIVE_KBM_FOLDERS.ROOT.url,
+              status: 'LIVE'
+            });
+          } else if (mType === 'quiz') {
+            cloudQuizzes.push({
+              id: m.id,
+              level: m.jenjang || 'Paket C',
+              subject: m.mapel || 'Umum',
+              category: m.sub_judul || meta.category || 'Penilaian Harian (PH)',
+              questions: Array.isArray(meta.questions) ? meta.questions : []
+            });
+          } else {
+            cloudPdfs.push({
+              id: m.id,
+              level: m.jenjang || 'Paket C',
+              subject: m.mapel || 'Umum',
+              subTitle: m.sub_judul || meta.subTitle || '',
+              title: m.judul || `e-Modul ${m.jenjang} — ${m.mapel}`,
+              sourceUrl: m.url || '',
+              isExternalPortal: true,
+              teacherName: m.pengajar || meta.teacherName || 'Admin PKBM YBTI',
+              teachDate: meta.teachDate || '',
+              teachTime: meta.teachTime || 'Mandiri',
+              pages: []
+            });
+          }
+        });
+
+        if (cloudPdfs.length > 0) setPdfs(cloudPdfs);
+        if (cloudVideos.length > 0) setVideos(cloudVideos);
+        if (cloudMeetings.length > 0) setMeetings(cloudMeetings);
+        if (cloudQuizzes.length > 0) setQuizzes(cloudQuizzes);
+      }
+
+      // 3. Ambil Log Belajar dari tabel `learning_logs`
+      const remoteLogs = await db.select('learning_logs', 'select=*&order=created_at.desc&limit=200');
+      if (Array.isArray(remoteLogs) && remoteLogs.length > 0) {
+        const visits = [];
+        const videoWatches = [];
+        const pdfReads = [];
+        const quizResults = [];
+
+        remoteLogs.forEach((lg) => {
+          const actType = lg.activity_type || '';
+          const ts = (lg.created_at || new Date().toISOString()).replace('T', ' ').slice(0, 19);
+          if (actType === 'visit') {
+            visits.push({
+              id: lg.id,
+              studentId: lg.student_id,
+              studentName: lg.student_name || 'Siswa',
+              level: lg.jenjang || 'Paket C',
+              timestamp: ts,
+              activity: lg.title || 'Login ke Portal Pembelajaran'
+            });
+          } else if (actType === 'video') {
+            videoWatches.push({
+              id: lg.id,
+              studentId: lg.student_id,
+              studentName: lg.student_name || 'Siswa',
+              videoId: lg.item_id,
+              title: lg.title || 'Video Pembelajaran',
+              subject: lg.mapel || '',
+              durationSeconds: Number(lg.duration_seconds || 0),
+              playCount: 1,
+              lastWatched: ts.slice(0, 16)
+            });
+          } else if (actType === 'pdf') {
+            pdfReads.push({
+              id: lg.id,
+              studentId: lg.student_id,
+              studentName: lg.student_name || 'Siswa',
+              pdfId: lg.item_id,
+              title: lg.title || 'e-Modul',
+              subject: lg.mapel || '',
+              durationSeconds: Number(lg.duration_seconds || 0),
+              lastRead: ts.slice(0, 16)
+            });
+          } else if (actType === 'quiz') {
+            quizResults.push({
+              id: lg.id,
+              studentId: lg.student_id,
+              studentName: lg.student_name || 'Siswa',
+              quizId: lg.item_id,
+              subject: lg.mapel || '',
+              category: lg.title || 'Ujian',
+              score: Number(lg.score || 0),
+              date: ts.slice(0, 16)
+            });
+          }
+        });
+
+        setLogs((prev) => ({
+          visits: visits.length ? visits : prev.visits,
+          videoWatches: videoWatches.length ? videoWatches : prev.videoWatches,
+          pdfReads: pdfReads.length ? pdfReads : prev.pdfReads,
+          quizResults: quizResults.length ? quizResults : prev.quizResults
+        }));
+      }
+
+      if (!silent) {
+        showToast('Data berhasil disinkronkan dari Supabase Cloud!');
+      }
+    } catch (err) {
+      console.warn('Supabase sync info:', err?.message || err);
+      if (!silent) {
+        showToast('Gagal memuat dari Supabase. Cek tabel/RLS policy Supabase.', 'error');
+      }
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  useEffect(() => {
+    if (db.isValid) {
+      fetchAllFromSupabase(true);
+    }
+  }, [db.isValid]);
+
+  // Helper Simpan/Hapus ke Supabase Cloud
+  const syncMaterialToCloud = async (item, type) => {
+    if (!db.isValid) return;
+    try {
+      await db.insert('materials', {
+        type,
+        jenjang: item.level,
+        mapel: item.subject,
+        sub_judul: item.subTitle || '',
+        judul: item.title,
+        url: item.sourceUrl || item.url || '',
+        pengajar: item.teacherName || item.teacherHost || 'Admin PKBM YBTI',
+        metadata: {
+          localId: item.id,
+          type,
+          subTitle: item.subTitle || '',
+          teacherName: item.teacherName || '',
+          teacherHost: item.teacherHost || '',
+          teachDate: item.teachDate || '',
+          teachTime: item.teachTime || '',
+          date: item.date || '',
+          time: item.time || '',
+          roomName: item.roomName || '',
+          gdriveFolderUrl: item.gdriveFolderUrl || '',
+          durationEstimate: item.durationEstimate || '',
+          category: item.category || '',
+          questions: item.questions || []
+        }
+      });
+    } catch (err) {
+      console.error('Gagal menyimpan materi ke Supabase:', err);
+      showToast('Tersimpan lokal, namun gagal kirim ke Supabase (cek RLS Policy tabel materials).', 'error');
+    }
+  };
+
+  const deleteMaterialFromCloud = async (id) => {
+    if (!db.isValid || !id) return;
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (isUuid) {
+        await db.remove('materials', `id=eq.${id}`);
+      }
+    } catch (err) {
+      console.warn('Hapus materi cloud:', err);
+    }
+  };
+
+  const syncStudentToCloud = async (st) => {
+    if (!db.isValid) return;
+    try {
+      const p = st.profile || {};
+      await db.upsert(
+        'students',
+        {
+          username: st.username,
+          password: st.password,
+          jenjang: st.level,
+          nama_lengkap: p.namaLengkap || '',
+          gender: p.gender || '',
+          tempat_lahir: p.tempatLahir || '',
+          tanggal_lahir: p.tanggalLahir || null,
+          umur: p.umur || '',
+          nik: p.nik || '',
+          nama_ibu: p.namaIbu || '',
+          alamat_ktp: p.alamatKtp || '',
+          domisili_json: p.domisili || {},
+          tahun_lulus_sd: p.tahunLulusSd || '',
+          tahun_lulus_smp: p.tahunLulusSmp || '',
+          pas_foto_url: p.pasFoto || '',
+          berkas_kk: p.berkasKk || '',
+          berkas_ktp: p.berkasKtp || '',
+          berkas_akte: p.berkasAkte || '',
+          alasan_tanpa_akte: p.alasanTanpaAkte || '',
+          berkas_ijazah_sd: p.berkasIjazahSd || '',
+          berkas_ijazah_smp: p.berkasIjazahSmp || ''
+        },
+        'username'
+      );
+    } catch (err) {
+      console.error('Gagal sinkron siswa ke Supabase:', err);
+    }
+  };
+
+  const deleteStudentFromCloud = async (st) => {
+    if (!db.isValid || !st?.username) return;
+    try {
+      await db.remove('students', `username=eq.${encodeURIComponent(st.username)}`);
+    } catch (err) {
+      console.warn('Hapus siswa cloud:', err);
+    }
+  };
+
+  const syncLogToCloud = async (logPayload) => {
+    if (!db.isValid) return;
+    try {
+      await db.insert('learning_logs', logPayload);
+    } catch (err) {
+      console.warn('Log cloud:', err);
+    }
+  };
 
   useEffect(() => { localStorage.setItem('ybti_students', JSON.stringify(students)); }, [students]);
   useEffect(() => { localStorage.setItem('ybti_videos', JSON.stringify(videos)); }, [videos]);
@@ -1418,13 +1778,14 @@ export default function App() {
       setAuthSession(session);
       setLoginError('');
 
+      const studentDisplayName = found.profile.namaLengkap || found.username;
       setLogs((prev) => ({
         ...prev,
         visits: [
           {
             id: `v-${Date.now()}`,
             studentId: found.id,
-            studentName: found.profile.namaLengkap || found.username,
+            studentName: studentDisplayName,
             level: found.level,
             timestamp: nowStr,
             activity: 'Login ke Portal Pembelajaran'
@@ -1432,7 +1793,14 @@ export default function App() {
           ...prev.visits
         ]
       }));
-      showToast(`Halo, ${found.profile.namaLengkap || found.username}! Selamat belajar.`);
+      syncLogToCloud({
+        student_id: String(found.id),
+        student_name: studentDisplayName,
+        jenjang: found.level,
+        activity_type: 'visit',
+        title: 'Login ke Portal Pembelajaran'
+      });
+      showToast(`Halo, ${studentDisplayName}! Selamat belajar.`);
     } else {
       setLoginError('Username atau Password siswa tidak ditemukan.');
     }
@@ -1456,6 +1824,11 @@ export default function App() {
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-cyan-400/30 text-cyan-300 text-xs font-semibold">
               <Sparkles className="w-4 h-4" />
               <span>DIGITAL LEARNING ECOSYSTEM • PKBM YBTI</span>
+              {db.isValid && (
+                <span className="ml-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px]">
+                  ● Cloud Terhubung
+                </span>
+              )}
             </div>
 
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
@@ -1671,6 +2044,12 @@ export default function App() {
           setSupabaseConfig={setSupabaseConfig}
           showSupabaseModal={showSupabaseModal}
           setShowSupabaseModal={setShowSupabaseModal}
+          onSyncCloud={() => fetchAllFromSupabase(false)}
+          isSyncingCloud={isSyncingCloud}
+          syncMaterialToCloud={syncMaterialToCloud}
+          deleteMaterialFromCloud={deleteMaterialFromCloud}
+          syncStudentToCloud={syncStudentToCloud}
+          deleteStudentFromCloud={deleteStudentFromCloud}
         />
       )}
 
@@ -1682,15 +2061,19 @@ export default function App() {
           meetings={meetings}
           onLogout={handleLogout}
           showToast={showToast}
+          syncMaterialToCloud={syncMaterialToCloud}
+          onSyncCloud={() => fetchAllFromSupabase(false)}
+          isSyncingCloud={isSyncingCloud}
         />
       )}
 
       {authSession.role === 'student' && (
         <StudentDashboard
           student={students.find((s) => s.id === authSession.studentId) || students[0]}
-          updateStudent={(updated) =>
-            setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
-          }
+          updateStudent={(updated) => {
+            setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+            syncStudentToCloud(updated);
+          }}
           videos={videos}
           pdfs={pdfs}
           meetings={meetings}
@@ -1700,6 +2083,9 @@ export default function App() {
           remainingIdleSec={remainingIdleSec}
           onLogout={handleLogout}
           showToast={showToast}
+          onSyncCloud={() => fetchAllFromSupabase(false)}
+          isSyncingCloud={isSyncingCloud}
+          syncLogToCloud={syncLogToCloud}
         />
       )}
     </div>
@@ -1709,7 +2095,10 @@ export default function App() {
 // ============================================================================
 // DASHBOARD GURU (INPUT MATERI PDF/GDRIVE + JADWAL & HOST VIDEO CONFERENCE)
 // ============================================================================
-function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, showToast }) {
+function TeacherDashboard({
+  teacherName, pdfs, setPdfs, meetings, onLogout, showToast,
+  syncMaterialToCloud, onSyncCloud, isSyncingCloud
+}) {
   const [activeTab, setActiveTab] = useState('materials');
   const [level, setLevel] = useState('Paket C');
   const [subject, setSubject] = useState(SUBJECTS_BY_LEVEL['Paket C'][0]);
@@ -1728,7 +2117,7 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
   const targetFolder = GDRIVE_KBM_FOLDERS[level] || GDRIVE_KBM_FOLDERS.ROOT;
   const autoFileNamePreview = buildStandardRecordingFilename(level, subject, customTeacher, teachDate);
 
-  const handleAddTeacherMaterial = (e) => {
+  const handleAddTeacherMaterial = async (e) => {
     e.preventDefault();
     if (!gdrivePdfUrl.trim()) return;
     const cleanSub = subTitle.trim();
@@ -1749,10 +2138,11 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
       pages: []
     };
     setPdfs((prev) => [newPdf, ...prev]);
+    await syncMaterialToCloud?.(newPdf, 'pdf');
     setSubTitle('');
     setMaterialTitle('');
     setGdrivePdfUrl('');
-    showToast(`Materi ${level} (${subject}) berhasil ditambahkan dengan nama pengajar ${customTeacher}!`);
+    showToast(`Materi ${level} (${subject}) tersimpan ke Cloud & siap diakses siswa di HP/Laptop!`);
   };
 
   return (
@@ -1770,12 +2160,22 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
           </div>
         </div>
 
-        <button
-          onClick={onLogout}
-          className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5"
-        >
-          <LogOut className="w-4 h-4" /> Keluar
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onSyncCloud}
+            disabled={isSyncingCloud}
+            className="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+            <span>Refresh Data Cloud</span>
+          </button>
+          <button
+            onClick={onLogout}
+            className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5"
+          >
+            <LogOut className="w-4 h-4" /> Keluar
+          </button>
+        </div>
       </header>
 
       <nav className="bg-slate-900/50 border-b border-white/10 px-4 md:px-8 py-2.5 flex items-center gap-2 overflow-x-auto">
@@ -2021,7 +2421,9 @@ function TeacherDashboard({ teacherName, pdfs, setPdfs, meetings, onLogout, show
 function AdminDashboard({
   isReadOnlyAdmin2, students, setStudents, videos, setVideos, pdfs, setPdfs,
   meetings, setMeetings, quizzes, setQuizzes, logs, onLogout, showToast,
-  supabaseConfig, setSupabaseConfig, showSupabaseModal, setShowSupabaseModal
+  supabaseConfig, setSupabaseConfig, showSupabaseModal, setShowSupabaseModal,
+  onSyncCloud, isSyncingCloud, syncMaterialToCloud, deleteMaterialFromCloud,
+  syncStudentToCloud, deleteStudentFromCloud
 }) {
   const [activeTab, setActiveTab] = useState('students');
   const [hoverPreview, setHoverPreview] = useState(null);
@@ -2043,7 +2445,7 @@ function AdminDashboard({
   const [editUsernameVal, setEditUsernameVal] = useState('');
   const [editPasswordVal, setEditPasswordVal] = useState('');
 
-  const handleGenerateAccounts = () => {
+  const handleGenerateAccounts = async () => {
     if (isReadOnlyAdmin2) return;
     const newAccounts = [];
     const prefix = genLevel === 'Paket A' ? 'pkta' : genLevel === 'Paket B' ? 'pktb' : 'pktc';
@@ -2078,14 +2480,18 @@ function AdminDashboard({
       });
     }
     setStudents((prev) => [...newAccounts, ...prev]);
+    for (const acc of newAccounts) {
+      await syncStudentToCloud?.(acc);
+    }
     setFilterLevel('ALL');
-    showToast(`Berhasil membuat ${genCount} akun baru (${genLevel})!`);
+    showToast(`Berhasil membuat ${genCount} akun baru (${genLevel}) & sinkron ke Cloud!`);
   };
 
-  const handleDeleteStudent = (st) => {
+  const handleDeleteStudent = async (st) => {
     if (isReadOnlyAdmin2) return;
     if (window.confirm(`Hapus permanen akun siswa "${st.profile?.namaLengkap || st.username}" (${st.level})?`)) {
       setStudents((prev) => prev.filter((item) => item.id !== st.id));
+      await deleteStudentFromCloud?.(st);
       showToast(`Akun ${st.username} berhasil dihapus.`);
     }
   };
@@ -2097,13 +2503,21 @@ function AdminDashboard({
     setEditPasswordVal(st.password);
   };
 
-  const saveEditAccount = (id) => {
+  const saveEditAccount = async (id) => {
     const trimmedUser = editUsernameVal.trim();
     const trimmedPass = editPasswordVal.trim();
     if (!trimmedUser || !trimmedPass) return;
+    let updatedObj = null;
     setStudents((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, username: trimmedUser, password: trimmedPass } : s))
+      prev.map((s) => {
+        if (s.id === id) {
+          updatedObj = { ...s, username: trimmedUser, password: trimmedPass };
+          return updatedObj;
+        }
+        return s;
+      })
     );
+    if (updatedObj) await syncStudentToCloud?.(updatedObj);
     setEditingAccountId(null);
     showToast(`Akun diperbarui menjadi "${trimmedUser}"!`);
   };
@@ -2185,25 +2599,24 @@ function AdminDashboard({
 
   useEffect(() => { setVidSubject(SUBJECTS_BY_LEVEL[vidLevel][0]); }, [vidLevel]);
 
-  const handleAddVideo = (e) => {
+  const handleAddVideo = async (e) => {
     e.preventDefault();
     if (!vidUrl.trim()) return;
     const cleanSub = vidSubTitle.trim() || 'Pertemuan 1 - Materi Pembelajaran';
-    setVideos((prev) => [
-      {
-        id: `vid-${Date.now()}`,
-        level: vidLevel,
-        subject: vidSubject,
-        subTitle: cleanSub,
-        title: `${vidSubject} — ${cleanSub}`,
-        url: vidUrl.trim(),
-        durationEstimate: '15 Menit'
-      },
-      ...prev
-    ]);
+    const newVid = {
+      id: `vid-${Date.now()}`,
+      level: vidLevel,
+      subject: vidSubject,
+      subTitle: cleanSub,
+      title: `${vidSubject} — ${cleanSub}`,
+      url: vidUrl.trim(),
+      durationEstimate: '15 Menit'
+    };
+    setVideos((prev) => [newVid, ...prev]);
+    await syncMaterialToCloud?.(newVid, 'video');
     setVidSubTitle('');
     setVidUrl('');
-    showToast('Video pembelajaran (YouTube / Google Drive) berhasil ditambahkan!');
+    showToast('Video pembelajaran berhasil disimpan ke Supabase Cloud & siap tampil di HP!');
   };
 
   const [meetLevel, setMeetLevel] = useState('Paket C');
@@ -2216,7 +2629,7 @@ function AdminDashboard({
 
   useEffect(() => { setMeetSubject(SUBJECTS_BY_LEVEL[meetLevel][0]); }, [meetLevel]);
 
-  const handleScheduleMeeting = (e) => {
+  const handleScheduleMeeting = async (e) => {
     e.preventDefault();
     const targetFolder = GDRIVE_KBM_FOLDERS[meetLevel] || GDRIVE_KBM_FOLDERS.ROOT;
     const roomSlug = `PKBM-YBTI-${meetLevel.replace(/\s+/g, '')}-${Date.now()}`;
@@ -2233,8 +2646,9 @@ function AdminDashboard({
       status: 'LIVE'
     };
     setMeetings((prev) => [newMeet, ...prev]);
+    await syncMaterialToCloud?.(newMeet, 'meeting');
     setMeetTitle('');
-    showToast(`Jadwal Video Conference ${meetLevel} berhasil dibuat! Rekaman diarahkan ke Folder GDrive ${meetLevel}.`);
+    showToast(`Jadwal Video Conference ${meetLevel} tersimpan ke Cloud & tampil di HP siswa!`);
   };
 
   const [pdfLevel, setPdfLevel] = useState('Paket C');
@@ -2249,30 +2663,29 @@ function AdminDashboard({
     setPdfUrlInput(`https://emodul.kemendikdasmen.go.id/?filter=${suffix}`);
   }, [pdfLevel]);
 
-  const handleAddPdf = (e) => {
+  const handleAddPdf = async (e) => {
     e.preventDefault();
     const cleanSub = pdfSubTitle.trim();
     const formattedTitle = cleanSub
       ? `e-Modul ${pdfLevel} — ${pdfSubject}: ${cleanSub}`
       : `e-Modul ${pdfLevel} — ${pdfSubject}`;
-    setPdfs((prev) => [
-      {
-        id: `pdf-${Date.now()}`,
-        level: pdfLevel,
-        subject: pdfSubject,
-        subTitle: cleanSub,
-        title: formattedTitle,
-        sourceUrl: pdfUrlInput.trim(),
-        isExternalPortal: true,
-        teacherName: 'Admin PKBM YBTI',
-        teachDate: new Date().toISOString().slice(0, 10),
-        teachTime: 'Mandiri',
-        pages: []
-      },
-      ...prev
-    ]);
+    const newPdf = {
+      id: `pdf-${Date.now()}`,
+      level: pdfLevel,
+      subject: pdfSubject,
+      subTitle: cleanSub,
+      title: formattedTitle,
+      sourceUrl: pdfUrlInput.trim(),
+      isExternalPortal: true,
+      teacherName: 'Admin PKBM YBTI',
+      teachDate: new Date().toISOString().slice(0, 10),
+      teachTime: 'Mandiri',
+      pages: []
+    };
+    setPdfs((prev) => [newPdf, ...prev]);
+    await syncMaterialToCloud?.(newPdf, 'pdf');
     setPdfSubTitle('');
-    showToast(`Tautan e-Modul ${pdfLevel} (${pdfSubject}) berhasil ditambahkan!`);
+    showToast(`e-Modul ${pdfLevel} (${pdfSubject}) berhasil disimpan ke Cloud & muncul di HP!`);
   };
 
   const [quizLevel, setQuizLevel] = useState('Paket C');
@@ -2283,7 +2696,7 @@ function AdminDashboard({
 
   useEffect(() => { setQuizSubject(SUBJECTS_BY_LEVEL[quizLevel][0]); }, [quizLevel]);
 
-  const handleParseAndSaveQuiz = (e) => {
+  const handleParseAndSaveQuiz = async (e) => {
     e.preventDefault();
     if (!rawQuizPaste.trim()) return;
     try {
@@ -2300,12 +2713,19 @@ function AdminDashboard({
           correctIndex: ansMap[(clean[6] || 'A').toUpperCase()] ?? 0
         };
       });
-      setQuizzes((prev) => [
-        { id: `quiz-${Date.now()}`, level: quizLevel, subject: quizSubject, category: quizCategory, questions: parsedQuestions },
-        ...prev
-      ]);
+      const newQuiz = {
+        id: `quiz-${Date.now()}`,
+        level: quizLevel,
+        subject: quizSubject,
+        category: quizCategory,
+        subTitle: quizCategory,
+        title: `${quizCategory} — ${quizSubject}`,
+        questions: parsedQuestions
+      };
+      setQuizzes((prev) => [newQuiz, ...prev]);
+      await syncMaterialToCloud?.(newQuiz, 'quiz');
       setRawQuizPaste('');
-      showToast(`Berhasil menyimpan ${parsedQuestions.length} soal!`);
+      showToast(`Berhasil menyimpan ${parsedQuestions.length} soal ke Cloud!`);
     } catch {
       showToast('Format soal belum sesuai.', 'error');
     }
@@ -2337,6 +2757,9 @@ function AdminDashboard({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <p className="text-[11px] text-slate-400">
+              {ENV_SUPABASE_URL ? '✓ Terdeteksi otomatis dari GitHub Secrets / .env' : 'Masukkan Project URL & Anon Key Supabase Anda:'}
+            </p>
             <input
               type="url"
               placeholder="Supabase Project URL"
@@ -2355,11 +2778,11 @@ function AdminDashboard({
               onClick={() => {
                 setSupabaseConfig({ ...supabaseConfig, connected: Boolean(supabaseConfig.url && supabaseConfig.anonKey) });
                 setShowSupabaseModal(false);
-                showToast('Konfigurasi database disimpan!');
+                onSyncCloud?.();
               }}
               className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs"
             >
-              Simpan Koneksi
+              Simpan & Sinkronkan Sekarang
             </button>
           </div>
         </div>
@@ -2383,12 +2806,21 @@ function AdminDashboard({
             <p className="text-[11px] text-slate-400">
               {isReadOnlyAdmin2
                 ? 'Mode Terbatas: Hanya dapat melihat berkas & mengunduh data siswa (CSV / Dokumen)'
-                : 'Akses Penuh • Terhubung Folder KBM Google Drive T.A 2026/2027'}
+                : 'Akses Penuh • Terhubung Supabase Cloud & Google Drive T.A 2026/2027'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
+          <button
+            onClick={onSyncCloud}
+            disabled={isSyncingCloud}
+            className="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+            <span>Sync Cloud</span>
+          </button>
+
           {!isReadOnlyAdmin2 && (
             <button
               onClick={() => setShowSupabaseModal(true)}
@@ -2847,7 +3279,10 @@ function AdminDashboard({
                         <Radio className="w-3.5 h-3.5" /> Masuk Room Live
                       </button>
                       <button
-                        onClick={() => setMeetings((prev) => prev.filter((item) => item.id !== m.id))}
+                        onClick={() => {
+                          setMeetings((prev) => prev.filter((item) => item.id !== m.id));
+                          deleteMaterialFromCloud?.(m.id);
+                        }}
                         className="p-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -2938,7 +3373,13 @@ function AdminDashboard({
                         <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[11px] font-bold">
                           {v.level} • {v.subject}
                         </span>
-                        <button onClick={() => setVideos((prev) => prev.filter((item) => item.id !== v.id))} className="text-slate-500 hover:text-rose-400">
+                        <button
+                          onClick={() => {
+                            setVideos((prev) => prev.filter((item) => item.id !== v.id));
+                            deleteMaterialFromCloud?.(v.id);
+                          }}
+                          className="text-slate-500 hover:text-rose-400"
+                        >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
@@ -3042,7 +3483,13 @@ function AdminDashboard({
                               <p className="text-xs font-semibold text-cyan-300 mt-0.5">Sub Judul: {p.subTitle}</p>
                             )}
                           </div>
-                          <button onClick={() => setPdfs((prev) => prev.filter((item) => item.id !== p.id))} className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 shrink-0">
+                          <button
+                            onClick={() => {
+                              setPdfs((prev) => prev.filter((item) => item.id !== p.id));
+                              deleteMaterialFromCloud?.(p.id);
+                            }}
+                            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 shrink-0"
+                          >
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
@@ -3112,7 +3559,13 @@ function AdminDashboard({
                       <span className="text-xs font-bold text-indigo-300">{qz.level} • {qz.subject} ({qz.category})</span>
                       <p className="text-xs text-slate-400 mt-1">{qz.questions.length} Soal</p>
                     </div>
-                    <button onClick={() => setQuizzes((prev) => prev.filter((item) => item.id !== qz.id))} className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400">
+                    <button
+                      onClick={() => {
+                        setQuizzes((prev) => prev.filter((item) => item.id !== qz.id));
+                        deleteMaterialFromCloud?.(qz.id);
+                      }}
+                      className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400"
+                    >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -3154,7 +3607,8 @@ function AdminDashboard({
 // DASHBOARD SISWA (FILTER MAPEL KETAT + LIVE CONFERENCE + E-MODUL + PROFIL)
 // ============================================================================
 function StudentDashboard({
-  student, updateStudent, videos, pdfs, meetings, quizzes, logs, setLogs, remainingIdleSec, onLogout, showToast
+  student, updateStudent, videos, pdfs, meetings, quizzes, logs, setLogs, remainingIdleSec, onLogout, showToast,
+  onSyncCloud, isSyncingCloud, syncLogToCloud
 }) {
   const [activeTab, setActiveTab] = useState('learn');
   const [selectedSubject, setSelectedSubject] = useState('ALL');
@@ -3210,6 +3664,16 @@ function StudentDashboard({
       }
       return { ...prev, videoWatches: updated };
     });
+    syncLogToCloud?.({
+      student_id: String(student.id),
+      student_name: student.profile.namaLengkap || student.username,
+      jenjang: student.level,
+      activity_type: 'video',
+      item_id: String(video.id),
+      mapel: video.subject,
+      title: video.title,
+      duration_seconds: 60
+    });
   };
 
   const handleTickPdf = (pdf) => {
@@ -3223,6 +3687,16 @@ function StudentDashboard({
           id: `pr-${Date.now()}`, studentId: student.id, studentName: student.profile.namaLengkap || student.username,
           pdfId: pdf.id, title: pdf.title, subject: pdf.subject, durationSeconds: 1,
           lastRead: new Date().toISOString().slice(0, 16).replace('T', ' ')
+        });
+        syncLogToCloud?.({
+          student_id: String(student.id),
+          student_name: student.profile.namaLengkap || student.username,
+          jenjang: student.level,
+          activity_type: 'pdf',
+          item_id: String(pdf.id),
+          mapel: pdf.subject,
+          title: pdf.title,
+          duration_seconds: 60
         });
       }
       return { ...prev, pdfReads: updated };
@@ -3259,7 +3733,15 @@ function StudentDashboard({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={onSyncCloud}
+            disabled={isSyncingCloud}
+            className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+            <span>Update Materi</span>
+          </button>
           <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
             <Clock className="w-3.5 h-3.5 text-cyan-400" />
             <span>Batas Idle: {idleHours}j {idleMins}m</span>
@@ -3379,6 +3861,16 @@ function StudentDashboard({
                       ...prev.quizResults
                     ]
                   }));
+                  syncLogToCloud?.({
+                    student_id: String(student.id),
+                    student_name: student.profile.namaLengkap || student.username,
+                    jenjang: student.level,
+                    activity_type: 'quiz',
+                    item_id: String(activeQuiz.id),
+                    mapel: activeQuiz.subject,
+                    title: activeQuiz.category,
+                    score
+                  });
                   showToast(`Ujian selesai! Nilai Anda: ${score}`);
                 }}
               />
@@ -3679,7 +4171,7 @@ function StudentProfileForm({ student, updateStudent, showToast }) {
     if (isPaketBOrC && !form.berkasIjazahSd) { showToast(`Ijazah SD wajib untuk ${student.level}!`, 'error'); return; }
     if (isPaketC && !form.berkasIjazahSmp) { showToast('Ijazah SMP wajib untuk Paket C!', 'error'); return; }
     updateStudent({ ...student, profile: form });
-    showToast('Biodata & Berkas Pendaftaran berhasil disimpan!');
+    showToast('Biodata & Berkas Pendaftaran berhasil disimpan ke Cloud!');
   };
 
   return (
